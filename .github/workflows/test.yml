@@ -11,19 +11,13 @@ jobs:
   aim:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - uses: Homebrew/actions/setup-homebrew@main
-
-      - name: Create temporary tap from checked-out formula
-        run: |
-          brew tap-new --no-git tokinouta/tap
-          install -D Formula/aim.rb "$(brew --repository tokinouta/tap)/Formula/aim.rb"
 
       - name: Audit formula
         run: brew audit --strict --online --tap=tokinouta/tap aim
 
       - name: Install formula from source
-        run: brew install --build-from-source tokinouta/tap/aim
+        run: brew install --build-from-source aim
 
       - name: Test formula
         run: brew test aim
