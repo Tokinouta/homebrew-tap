@@ -20,7 +20,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          current=$(sed -n 's|.*/archive/refs/tags/\(v[0-9][0-9.]*\)\.tar\.gz.*|\1|p' Formula/aim.rb)
+          # The formula has two download URLs (x86_64 and aarch64); take the first.
+          current=$(sed -n 's|.*/releases/download/\(v[0-9][0-9.]*\)/.*|\1|p' Formula/aim.rb)
+          current=${current%%$'\n'*}
           if [ -z "$current" ]; then
             echo "::error::Could not read the pinned tag from Formula/aim.rb"
             exit 1
@@ -43,13 +45,26 @@ jobs:
             exit 0
           fi
 
-          archive="https://github.com/Tokinouta/AppImage-Manager/archive/refs/tags/${latest}.tar.gz"
-          sha256=$(curl -fsSL "$archive" | sha256sum | cut -d' ' -f1)
+          # The formula installs the prebuilt binaries, so the issue needs their
+          # checksums. A tag can exist before the release workflow has attached
+          # them; fail then instead of opening an issue with nothing to paste.
+          base="https://github.com/Tokinouta/AppImage-Manager/releases/download/${latest}"
+          checksum() {
+            local file="$RUNNER_TEMP/aim-$1"
+            curl -fsSL -o "$file" "$base/aim-${latest}-$1-unknown-linux-gnu" && sha256sum "$file" | cut -d' ' -f1
+          }
+          x86_sha=$(checksum x86_64 || true)
+          arm_sha=$(checksum aarch64 || true)
+          if [ -z "$x86_sha" ] || [ -z "$arm_sha" ]; then
+            echo "::error::${latest} is tagged but its prebuilt binaries are not attached to the release yet (x86_64: ${x86_sha:-missing}, aarch64: ${arm_sha:-missing})"
+            exit 1
+          fi
           {
             echo "newer=true"
             echo "current=$current"
             echo "tag=$latest"
-            echo "sha256=$sha256"
+            echo "x86_sha=$x86_sha"
+            echo "arm_sha=$arm_sha"
           } >> "$GITHUB_OUTPUT"
 
       - name: Open an issue for the new release
@@ -58,7 +73,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CURRENT: ${{ steps.compare.outputs.current }}
           TAG: ${{ steps.compare.outputs.tag }}
-          SHA256: ${{ steps.compare.outputs.sha256 }}
+          X86_SHA: ${{ steps.compare.outputs.x86_sha }}
+          ARM_SHA: ${{ steps.compare.outputs.arm_sha }}
         run: |
           set -euo pipefail
 
@@ -71,16 +87,23 @@ jobs:
           body=$(printf '%s\n' \
             "\`Formula/aim.rb\` is pinned to ${CURRENT}, but upstream has ${TAG}." \
             "" \
-            "- Tag: https://github.com/Tokinouta/AppImage-Manager/releases/tag/${TAG}" \
-            "- Source archive: https://github.com/Tokinouta/AppImage-Manager/archive/refs/tags/${TAG}.tar.gz" \
-            "- sha256: \`${SHA256}\`" \
+            "- Release: https://github.com/Tokinouta/AppImage-Manager/releases/tag/${TAG}" \
+            "- x86_64 sha256: \`${X86_SHA}\`" \
+            "- aarch64 sha256: \`${ARM_SHA}\`" \
             "" \
-            "To bump the formula, set:" \
+            "To bump the formula, set the top-level \`url\` and \`sha256\` to:" \
             "" \
             '```ruby' \
-            "url \"https://github.com/Tokinouta/AppImage-Manager/archive/refs/tags/${TAG}.tar.gz\"" \
-            "sha256 \"${SHA256}\"" \
+            "url \"https://github.com/Tokinouta/AppImage-Manager/releases/download/${TAG}/aim-${TAG}-x86_64-unknown-linux-gnu\"" \
+            "sha256 \"${X86_SHA}\"" \
             '```' \
             "" \
-            "Check the release notes first for anything that affects the formula: license, build flags, or the CLI output asserted by the test block.")
+            "and the \`url\` and \`sha256\` inside \`on_linux\` to:" \
+            "" \
+            '```ruby' \
+            "url \"https://github.com/Tokinouta/AppImage-Manager/releases/download/${TAG}/aim-${TAG}-aarch64-unknown-linux-gnu\"" \
+            "sha256 \"${ARM_SHA}\"" \
+            '```' \
+            "" \
+            "Check the release notes first for anything that affects the formula: license, or the CLI output asserted by the test block.")
           gh issue create --title "$title" --body "$body"
