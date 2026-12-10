@@ -9,15 +9,19 @@ permissions:
 
 jobs:
   aim:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: Homebrew/actions/setup-homebrew@1f8e202ffddf94def7f42f6fa3a482e821489f9c # 2026.07.10.1
 
       - name: Audit formula
         run: brew audit --strict --online --tap=tokinouta/tap aim
 
-      - name: Install formula from source
-        run: brew install --build-from-source aim
+      - name: Install formula
+        run: brew install aim
 
       - name: Test formula
         run: brew test aim
