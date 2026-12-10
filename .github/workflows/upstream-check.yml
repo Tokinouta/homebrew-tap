@@ -1,0 +1,86 @@
+name: Check upstream aim releases
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare upstream tags with the formula
+        id: compare
+        run: |
+          set -euo pipefail
+
+          current=$(sed -n 's|.*/archive/refs/tags/\(v[0-9][0-9.]*\)\.tar\.gz.*|\1|p' Formula/aim.rb)
+          if [ -z "$current" ]; then
+            echo "::error::Could not read the pinned tag from Formula/aim.rb"
+            exit 1
+          fi
+
+          # Only stable vX.Y.Z tags; pre-releases are ignored on purpose.
+          latest=$(git ls-remote --tags --refs https://github.com/Tokinouta/AppImage-Manager.git \
+            | awk '{print $2}' | sed 's|^refs/tags/||' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [ -z "$latest" ]; then
+            echo "::error::No vX.Y.Z tags found upstream"
+            exit 1
+          fi
+
+          echo "formula pins $current, upstream latest is $latest"
+          newest=$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -1)
+          if [ "$latest" = "$current" ] || [ "$newest" != "$latest" ]; then
+            echo "Formula is up to date"
+            echo "newer=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          archive="https://github.com/Tokinouta/AppImage-Manager/archive/refs/tags/${latest}.tar.gz"
+          sha256=$(curl -fsSL "$archive" | sha256sum | cut -d' ' -f1)
+          {
+            echo "newer=true"
+            echo "current=$current"
+            echo "tag=$latest"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue for the new release
+        if: steps.compare.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.compare.outputs.current }}
+          TAG: ${{ steps.compare.outputs.tag }}
+          SHA256: ${{ steps.compare.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+
+          title="aim ${TAG} is available"
+          if gh issue list --state open --limit 100 --json title --jq '.[].title' | grep -Fxq "$title"; then
+            echo "Issue already open: $title"
+            exit 0
+          fi
+
+          body=$(printf '%s\n' \
+            "\`Formula/aim.rb\` is pinned to ${CURRENT}, but upstream has ${TAG}." \
+            "" \
+            "- Tag: https://github.com/Tokinouta/AppImage-Manager/releases/tag/${TAG}" \
+            "- Source archive: https://github.com/Tokinouta/AppImage-Manager/archive/refs/tags/${TAG}.tar.gz" \
+            "- sha256: \`${SHA256}\`" \
+            "" \
+            "To bump the formula, set:" \
+            "" \
+            '```ruby' \
+            "url \"https://github.com/Tokinouta/AppImage-Manager/archive/refs/tags/${TAG}.tar.gz\"" \
+            "sha256 \"${SHA256}\"" \
+            '```' \
+            "" \
+            "Check the release notes first for anything that affects the formula: license, build flags, or the CLI output asserted by the test block.")
+          gh issue create --title "$title" --body "$body"
