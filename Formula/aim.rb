@@ -6,16 +6,16 @@ class Aim < Formula
   # means the formula still loads on macOS, where `depends_on :linux` then
   # rejects the install; with the URL only inside `on_linux`, macOS cannot
   # load the formula at all ("formula requires at least a URL").
-  url "https://github.com/Tokinouta/AppImage-Manager/releases/download/v0.4.0/aim-v0.4.0-x86_64-unknown-linux-gnu"
-  sha256 "6f146695d676f66dae61c16abf5d4a7c213a4103601abb7f54b2cfc2cb0d7ec0"
+  url "https://github.com/Tokinouta/AppImage-Manager/releases/download/v0.4.1/aim-v0.4.1-x86_64-unknown-linux-gnu"
+  sha256 "a7843bcdf6251f8a5a2fd20609083e55d7b7d4dc97f91038113dbef7d6f1396a"
   license any_of: ["MIT", "Apache-2.0"]
 
   depends_on :linux
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/Tokinouta/AppImage-Manager/releases/download/v0.4.0/aim-v0.4.0-aarch64-unknown-linux-gnu"
-      sha256 "beee01f861c1f50c8a1569ac75c7dd68d2c4b1986af5840de68cc17459d7524e"
+      url "https://github.com/Tokinouta/AppImage-Manager/releases/download/v0.4.1/aim-v0.4.1-aarch64-unknown-linux-gnu"
+      sha256 "0ff82b5ae56c99f04b8c91a33120867e35cedabf9ff26837240591045cf104c3"
     end
   end
 
